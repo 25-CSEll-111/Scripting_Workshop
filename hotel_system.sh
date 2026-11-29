@@ -54,6 +54,15 @@ EOF
     if [[ ! -f "$bookings_db" ]]; then
         touch "$bookings_db"
     fi
+
+    if [[ "$(head -n 1 "$rooms_db" | tr -cd ',' | wc -c)" -ne 2 ]]; then
+        echo "Error: $rooms_db is in the old format. Delete it and run again."
+        exit 1
+    fi
+    if [[ -s "$bookings_db" && "$(head -n 1 "$bookings_db" | tr -cd ',' | wc -c)" -ne 10 ]]; then
+        echo "Error: $bookings_db is in the old format. Delete it and run again."
+        exit 1
+    fi
 }
 
 to_days() {
@@ -142,7 +151,7 @@ prompt_booking_id() {
         echo "Error: Booking ID must be digits only."
         return 1
     fi
-   IFS=',' read -r b_id b_room b_guest b_phone b_email b_guests b_requests b_in b_out b_nights b_status <<< "$(get_booking "$booking_id")"
+    IFS=',' read -r b_id b_room b_guest b_phone b_email b_guests b_requests b_in b_out b_nights b_status <<< "$(get_booking "$booking_id")"
     if [[ -z "$b_id" ]]; then
         echo "Error: Booking #$booking_id does not exist."
         return 1
@@ -196,30 +205,34 @@ book_room() {
         echo "Error: Guest name cannot contain commas."
         return
     fi
-    
- read -r -p "Enter Customer Phone Number: " phone
- if ! echo "$phone" | grep -qE '^[0-9]{10}$'; then
-    echo "Error: Enter a valid 10-digit phone number."
-    return
- fi
 
- read -r -p "Enter Customer Email: " email
- if ! echo "$email" | grep -q "@"; then
-    echo "Error: Email must contain @."
-    return
- fi
+    read -r -p "Enter Customer Phone Number: " phone
+    if [[ ! "$phone" =~ ^[0-9]{10}$ ]]; then
+        echo "Error: Enter a valid 10-digit phone number."
+        return
+    fi
 
- read -r -p "Enter Number of Guests: " guests
- if ! echo "$guests" | grep -qE '^[1-9][0-9]*$'; then
-    echo "Error: Enter a valid number of guests."
-    return
- fi
+    read -r -p "Enter Customer Email: " email
+    if [[ "$email" != *@* || "$email" == *,* ]]; then
+        echo "Error: Email must contain @ and no commas."
+        return
+    fi
 
- read -r -p "Enter Special Requests (if any): " requests
- if [[ -z "$requests" ]]; then
-    requests="None"
- fi
- 
+    read -r -p "Enter Number of Guests: " guests
+    if [[ ! "$guests" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: Enter a valid number of guests."
+        return
+    fi
+
+    read -r -p "Enter Special Requests (if any): " requests
+    if [[ -z "$requests" ]]; then
+        requests="None"
+    fi
+    if [[ "$requests" == *,* ]]; then
+        echo "Error: Special requests cannot contain commas."
+        return
+    fi
+
     while true; do
         read -r -p "Enter Check-In Date (DD-MM-YYYY): " checkin_date || [[ -n "$checkin_date" ]] || input_closed
         if valid_date "$checkin_date"; then
@@ -261,6 +274,12 @@ check_in() {
     prompt_booking_id "Enter Booking ID for Check-In: " || return
     if [[ "$b_status" != "Pending" ]]; then
         echo "Error: Booking #$b_id is $b_status, not Pending."
+        return
+    fi
+
+    today=$(date +%d-%m-%Y)
+    if (( $(to_days "$today") < $(to_days "$b_in") )); then
+        echo "Error: Check-in for Booking #$b_id opens on $b_in."
         return
     fi
 
@@ -329,7 +348,7 @@ while true; do
     echo "6. View All Bookings"
     echo "7. Search guest"
     echo "8. Exit"
-    read -r -p "Choose an option [1-7]: " choice || [[ -n "$choice" ]] || input_closed
+    read -r -p "Choose an option [1-8]: " choice || [[ -n "$choice" ]] || input_closed
 
     case $choice in
         1) view_rooms ;;
