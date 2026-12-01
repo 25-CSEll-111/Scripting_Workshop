@@ -353,17 +353,34 @@ cancel_booking() {
 }
 
 check_availability() {
-    local room_no type price
+    local start end room_no type price clashes
 
-    printf '\nAvailable rooms today\n'
+    read -r -p "Arrival date (DD-MM-YYYY): " start || return
+    read -r -p "Departure date (DD-MM-YYYY): " end || return
+
+    if ! valid_date "$start" || ! valid_date "$end"; then
+        echo "Error: Enter valid dates in DD-MM-YYYY format."
+        return 1
+    fi
+
+    if (( $(to_days "$start") >= $(to_days "$end") )); then
+        echo "Error: Departure must be after arrival."
+        return 1
+    fi
+
+    printf '\nAvailable rooms from %s to %s\n' "$start" "$end"
+
     while IFS=',' read -r room_no type price; do
-        printf '%s,%s,%s,%s\n' \
-            "$room_no" "$type" "$(room_status "$room_no")" "$price"
+        clashes=$(find_clashes "$room_no" "$start" "$end") || return 1
+
+        if [[ -z "$clashes" ]]; then
+            printf '%s,%s,Available,%s\n' "$room_no" "$type" "$price"
+        fi
     done < "$rooms_db" |
         grep -E '^[^,]+,[^,]+,Available,' |
         awk -F, '
             { printf "Room %s | %s | ₹%s per night\n", $1, $2, $4 }
-            END { if (NR == 0) print "No rooms available today." }
+            END { if (NR == 0) print "No rooms available for these dates." }
         '
 }
 
