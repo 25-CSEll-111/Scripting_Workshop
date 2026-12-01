@@ -289,6 +289,13 @@ check_in() {
     fi
 
     set_booking_status "$b_id" "Checked-In"
+        if [[ $? -ne 0 ]]; then
+        echo "Error: Could not save check-in."
+        return 1
+    fi
+
+    printf '%s,%s,%s,IN\n' "$b_id" "$b_room" "$(date +%F)" >> "$stay_log" ||
+        echo "Error: Could not record check-in for reporting." >&2
     echo "Success! $b_guest (Booking #$b_id) checked in to Room $b_room."
 }
 
@@ -317,6 +324,14 @@ check_out() {
     echo "----------------"
 
     set_booking_status "$b_id" "Checked-Out"
+        if [[ $? -ne 0 ]]; then
+        echo "Error: Could not save checkout."
+        return 1
+    fi
+
+    printf '%s,%s,%s,OUT,%s\n' \
+        "$b_id" "$b_room" "$(date +%F)" "$total" >> "$stay_log" ||
+        echo "Error: Could not record checkout for reporting." >&2
     echo "Room $b_room is now available."
 }
 
@@ -337,7 +352,54 @@ cancel_booking() {
     echo "Booking #$b_id for Room $b_room cancelled."
 }
 
+check_availability() {
+    local room_no type price
+
+    printf '\nAvailable rooms today\n'
+    while IFS=',' read -r room_no type price; do
+        printf '%s,%s,%s,%s\n' \
+            "$room_no" "$type" "$(room_status "$room_no")" "$price"
+    done < "$rooms_db" |
+        grep -E '^[^,]+,[^,]+,Available,' |
+        awk -F, '
+            { printf "Room %s | %s | ₹%s per night\n", $1, $2, $4 }
+            END { if (NR == 0) print "No rooms available today." }
+        '
+}
+
+daily_occupancy() {
+    local today total_rooms
+    today=$(date +%F) || return 1
+    total_rooms=$(awk 'NF { count++ } END { print count + 0 }' "$rooms_db")
+
+    awk -F, -v day="$today" -v rooms="$total_rooms" '
+        $3 <= day {
+            room[$1] = $2
+            event[$1] = $4
+        }
+        END {
+            for (id in event)
+                if (event[id] == "IN") occupied[room[id]] = 1
+            for (number in occupied) count++
+            printf "Occupied rooms: %d of %d\n", count, rooms
+            printf "Occupancy rate: %.2f%%\n", rooms ? 100 * count / rooms : 0
+        }
+    ' "$stay_log"
+}
+
+revenue_summary() {
+    local today
+    today=$(date +%F) || return 1
+
+    LC_ALL=C awk -F, -v day="$today" '
+        $3 == day && $4 == "OUT" { total += $5; bills++ }
+        END { printf "Today’s invoices: %d\nToday’s revenue: ₹%.2f\n", bills, total }
+    ' "$stay_log"
+}
+
 init_db
+stay_log="$script_dir/stay_log.txt"
+touch "$stay_log" || exit 1
 while true; do
     echo -e "\nHotel Booking System: "
     echo "1. View Rooms"
@@ -347,8 +409,11 @@ while true; do
     echo "5. Cancel Booking"
     echo "6. View All Bookings"
     echo "7. Search guest"
-    echo "8. Exit"
-    read -r -p "Choose an option [1-8]: " choice || [[ -n "$choice" ]] || input_closed
+    echo "8. Check Room Availability"
+    echo "9. Daily Occupancy Rate"
+    echo "10. Revenue Summary"
+    echo "11. Exit"
+    read -r -p "Choose an option [1-11]: " choice || [[ -n "$choice" ]] || input_closed
 
     case $choice in
         1) view_rooms ;;
@@ -358,7 +423,11 @@ while true; do
         5) cancel_booking ;;
         6) view_bookings ;;
         7) search_guest ;;
-        8) echo "Exiting system. Goodbye!"; exit 0 ;;
+        8) check_availability ;;
+        9) daily_occupancy ;;
+        10) revenue_summary ;;
+        11) echo "Exiting system. Goodbye!"; exit 0 ;;
         *) echo "Invalid option. Please try again." ;;
     esac
 done
+
