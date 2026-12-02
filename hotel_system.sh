@@ -30,7 +30,6 @@ search_guest() {
             echo "Check-In: $checkin"
             echo "Check-Out: $checkout"
             echo "Status: $status"
-            echo "----------------------"
 
             found=1
         fi
@@ -315,13 +314,12 @@ check_out() {
     price=$(grep "^${b_room}," "$rooms_db" | cut -d',' -f3)
     total=$((b_nights * price))
 
-    echo -e "\n----- BILL -----"
+    echo -e "\nBILL"
     echo "Guest : $b_guest"
     echo "Room  : $b_room"
     echo "Stay  : $b_in to $b_out"
     echo "Nights: $b_nights x ₹$price"
     echo "Total : ₹$total"
-    echo "----------------"
 
     set_booking_status "$b_id" "Checked-Out"
         if [[ $? -ne 0 ]]; then
